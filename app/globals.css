@@ -1,0 +1,269 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-khand);
+  --font-mono: var(--font-khand);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  /* =========================================
+     LIGHT THEME
+     Change colors here to retheme the app.
+     ========================================= */
+
+  --radius: 0.625rem;
+
+  /* Main */
+  --background: #f2efe7;
+  --foreground: #0d1b2a;
+
+  /* Surfaces */
+  --card: #ffffff;
+  --card-foreground: #0d1b2a;
+
+  --popover: #ffffff;
+  --popover-foreground: #0d1b2a;
+
+  /* Brand */
+  --primary: #4b6b7c;
+  --primary-foreground: #ffffff;
+
+  /* Secondary */
+  --secondary: #c8d9e6;
+  --secondary-foreground: #0d1b2a;
+
+  /* Muted */
+  --muted: #eaf2f8;
+  --muted-foreground: #667085;
+
+  /* Accent */
+  --accent: #d8e6f2;
+  --accent-foreground: #0d1b2a;
+
+  /* Status */
+  --destructive: #b42318;
+
+  /* Borders */
+  --border: #d8e6f2;
+  --input: #d8e6f2;
+  --ring: #4b6b7c;
+
+  /* Charts */
+  --chart-1: #0d1b2a;
+  --chart-2: #4b6b7c;
+  --chart-3: #98b4c7;
+  --chart-4: #c8d9e6;
+  --chart-5: #667085;
+
+  /* Sidebar */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #0d1b2a;
+  --sidebar-primary: #4b6b7c;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eaf2f8;
+  --sidebar-accent-foreground: #0d1b2a;
+  --sidebar-border: #d8e6f2;
+  --sidebar-ring: #4b6b7c;
+}
+
+.dark {
+ 
+
+  --background: #0a0e15;
+  --foreground: #ffffff;
+
+  /* Surfaces */
+  --card: #212631;
+  --card-foreground: #ffffff;
+
+  --popover: #212631;
+  --popover-foreground: #ffffff;
+
+  /* Brand */
+  --primary: #98b4c7;
+  --primary-foreground: #0a0e15;
+
+  /* Secondary */
+  --secondary: #373f4e;
+  --secondary-foreground: #ffffff;
+
+  /* Muted */
+  --muted: #212631;
+  --muted-foreground: #bfc6d4;
+
+  /* Accent */
+  --accent: #373f4e;
+  --accent-foreground: #ffffff;
+
+  /* Status */
+  --destructive: #ef6b63;
+
+  /* Borders */
+  --border: #373f4e;
+  --input: #373f4e;
+  --ring: #98b4c7;
+
+  /* Charts */
+  --chart-1: #98b4c7;
+  --chart-2: #4b6b7c;
+  --chart-3: #c8d9e6;
+  --chart-4: #667085;
+  --chart-5: #d8e6f2;
+
+  /* Sidebar */
+  --sidebar: #0a0e15;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #98b4c7;
+  --sidebar-primary-foreground: #0a0e15;
+  --sidebar-accent: #212631;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #373f4e;
+  --sidebar-ring: #98b4c7;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Print = export.
+   The paginated preview already renders real page boxes, so printing is a
+   matter of hiding the editor and letting each [data-page] become one sheet.
+   The page boxes must stay in normal flow for CSS fragmentation to work, so
+   rather than absolutely positioning a print root we neutralise the ancestors
+   on the path to it (scroll containers, the fit-to-width transform, the app
+   shell) and hide everything marked editor-only. */
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Ancestors of the pages: strip layout so nothing clips, scales or
+     establishes a containing block that would suppress page breaks. */
+  [data-print-passthrough] {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    transform: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+
+  [data-page] {
+    box-shadow: none !important;
+    margin: 0 !important;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  [data-page]:last-of-type {
+    break-after: auto;
+  }
+
+  /* Editor furniture never prints. */
+  [data-toolbar],
+  [data-editor-only],
+  .no-print {
+    display: none !important;
+  }
+
+  /* The measure layer stays laid out — hiding it would zero every height and
+     repaginate the document to one page while printing. It is already
+     zero-height and transparent. */
+  [data-measure-layer] {
+    display: block !important;
+    height: 0 !important;
+    overflow: hidden !important;
+    visibility: hidden !important;
+  }
+
+  /* The editor's focus ring is a box-shadow; neither it nor an outline is
+     ever part of the document. A background can be either, so it is handled
+     below rather than blanket-cleared — `background: none` here also erased
+     backgrounds the document itself sets, which is what flattened the skills
+     pills to bare text in every export. */
+  .editable-field {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  /* Only the hover / selection tint. Unlayered, so it beats the Tailwind
+     utility, and unprefixed by !important, so an inline background set by a
+     section (the skills pill, a heading fill) still wins. */
+  .editable-field:hover,
+  .editable-field:focus {
+    background-color: transparent;
+  }
+}
+
+/* Inline editing (resume preview) */
+.editable-field[contenteditable][data-placeholder]:empty::before {
+  content: attr(data-placeholder);
+  opacity: 0.4;
+  pointer-events: none;
+}
+.editable-field[contenteditable]:empty {
+  min-width: 2ch;
+  display: inline-block;
+}
+
+/* Section and item controls now live in the gutter rail beside the page, so
+   nothing floats over the content and there is no innermost-wins hover rule
+   to maintain. Selection is shown with an outline instead. */
