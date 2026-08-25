@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  createDetachedStore,
   resumeStore,
   type ResumeState,
 } from "./useResumeStore";
@@ -11,7 +12,7 @@ const LIBRARY_KEY =
 const SNAPSHOT_PREFIX =
   "zenithai-resume-snapshot:";
 
-const LIBRARY_VERSION = 2;
+const LIBRARY_VERSION = 3;
 
 /* ============================================================
  * TYPES
@@ -32,7 +33,9 @@ interface StoredLibrary {
 
 export type ResumeSnapshot = Pick<
   ResumeState,
-  "resumeData" | "settings" | "document"
+  "resumeData" |
+    "settings" |
+    "document"
 >;
 
 export type CreateResumeStartMode =
@@ -49,20 +52,30 @@ export interface CreateResumeOptions {
  * HELPERS
  * ============================================================ */
 
-const emptyLibrary = (): StoredLibrary => ({
-  version: LIBRARY_VERSION,
-  activeResumeId: null,
-  items: [],
-});
+const emptyLibrary =
+  (): StoredLibrary => ({
+    version:
+      LIBRARY_VERSION,
+
+    activeResumeId:
+      null,
+
+    items: [],
+  });
 
 function isBrowser() {
-  return typeof window !== "undefined";
+  return (
+    typeof window !==
+    "undefined"
+  );
 }
 
 function createId() {
   if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
+    typeof crypto !==
+      "undefined" &&
+    typeof crypto.randomUUID ===
+      "function"
   ) {
     return crypto.randomUUID();
   }
@@ -70,6 +83,21 @@ function createId() {
   return `${Date.now()}-${Math.random()
     .toString(36)
     .slice(2)}`;
+}
+
+/*
+ * Deep clone a snapshot.
+ *
+ * Each resume must have completely independent
+ * nested objects and arrays.
+ */
+
+function cloneSnapshot(
+  snapshot: ResumeSnapshot,
+): ResumeSnapshot {
+  return structuredClone(
+    snapshot,
+  );
 }
 
 /* ============================================================
@@ -91,24 +119,49 @@ export function readResumeLibrary(): StoredLibrary {
       return emptyLibrary();
     }
 
-    const parsed = JSON.parse(
-      raw,
-    ) as Partial<StoredLibrary>;
+    const parsed =
+      JSON.parse(
+        raw,
+      ) as Partial<StoredLibrary>;
 
-    const items = Array.isArray(
-      parsed.items,
-    )
-      ? parsed.items.filter(
-          (
-            item,
-          ): item is ResumeLibraryItem =>
-            Boolean(
-              item &&
-                typeof item.id ===
-                  "string",
-            ),
-        )
-      : [];
+    const items =
+      Array.isArray(
+        parsed.items,
+      )
+        ? parsed.items.filter(
+            (
+              item,
+            ): item is ResumeLibraryItem =>
+              Boolean(
+                item &&
+                  typeof item.id ===
+                    "string" &&
+                  typeof item.name ===
+                    "string",
+              ),
+          )
+        : [];
+
+    /*
+     * IMPORTANT:
+     *
+     * If the library is empty, activeResumeId
+     * MUST remain null.
+     *
+     * We do not automatically recreate a resume.
+     */
+
+    if (items.length === 0) {
+      return {
+        version:
+          LIBRARY_VERSION,
+
+        activeResumeId:
+          null,
+
+        items: [],
+      };
+    }
 
     const activeResumeId =
       parsed.activeResumeId &&
@@ -118,11 +171,15 @@ export function readResumeLibrary(): StoredLibrary {
           parsed.activeResumeId,
       )
         ? parsed.activeResumeId
-        : items[0]?.id ?? null;
+        : items[0]?.id ??
+          null;
 
     return {
-      version: LIBRARY_VERSION,
+      version:
+        LIBRARY_VERSION,
+
       activeResumeId,
+
       items,
     };
   } catch {
@@ -141,7 +198,9 @@ function writeLibrary(
     LIBRARY_KEY,
     JSON.stringify({
       ...library,
-      version: LIBRARY_VERSION,
+
+      version:
+        LIBRARY_VERSION,
     }),
   );
 }
@@ -168,7 +227,9 @@ export function readResumeSnapshot(
     }
 
     const parsed =
-      JSON.parse(raw) as ResumeSnapshot;
+      JSON.parse(
+        raw,
+      ) as ResumeSnapshot;
 
     if (
       !parsed?.resumeData ||
@@ -178,7 +239,9 @@ export function readResumeSnapshot(
       return null;
     }
 
-    return parsed;
+    return cloneSnapshot(
+      parsed,
+    );
   } catch {
     return null;
   }
@@ -194,7 +257,11 @@ export function writeResumeSnapshot(
 
   window.localStorage.setItem(
     `${SNAPSHOT_PREFIX}${id}`,
-    JSON.stringify(snapshot),
+    JSON.stringify(
+      cloneSnapshot(
+        snapshot,
+      ),
+    ),
   );
 }
 
@@ -212,9 +279,6 @@ export function removeResumeSnapshot(
 
 /* ============================================================
  * SAVE ACTIVE RESUME
- *
- * IMPORTANT:
- * updatedAt changes ONLY when the snapshot actually changes.
  * ============================================================ */
 
 export function saveActiveResume(
@@ -230,37 +294,76 @@ export function saveActiveResume(
 
   const existing =
     library.items.find(
-      (item) => item.id === id,
+      (item) =>
+        item.id === id,
     );
 
   const previous =
     readResumeSnapshot(id);
 
-  const previousJson = previous
-    ? JSON.stringify(previous)
-    : null;
+  const previousJson =
+    previous
+      ? JSON.stringify(
+          previous,
+        )
+      : null;
+
+  const snapshot =
+    cloneSnapshot(
+      state,
+    );
 
   const currentJson =
-    JSON.stringify(state);
+    JSON.stringify(
+      snapshot,
+    );
 
   const changed =
-    previousJson !== currentJson;
+    previousJson !==
+    currentJson;
 
   /*
    * Nothing changed.
-   *
-   * Do not change updatedAt.
    */
-  if (existing && !changed) {
+
+  if (
+    existing &&
+    !changed
+  ) {
+    /*
+     * Make sure the active ID is still correct.
+     */
+
+    if (
+      library.activeResumeId !==
+      id
+    ) {
+      library.activeResumeId =
+        id;
+
+      writeLibrary(
+        library,
+      );
+    }
+
     return false;
   }
 
+  /*
+   * Save snapshot.
+   */
+
   writeResumeSnapshot(
     id,
-    state,
+    snapshot,
   );
 
-  const now = Date.now();
+  const now =
+    Date.now();
+
+  /*
+   * Existing resume.
+   */
 
   if (existing) {
     library.items =
@@ -274,22 +377,39 @@ export function saveActiveResume(
             : item,
       );
   } else {
+    /*
+     * New library item.
+     */
+
     library.items = [
       ...library.items,
+
       {
         id,
+
         name:
-          state.resumeData.personalInfo.fullName?.trim() ||
+          snapshot
+            .resumeData
+            .personalInfo
+            .fullName
+            ?.trim() ||
           "My Resume",
-        createdAt: now,
-        updatedAt: now,
+
+        createdAt:
+          now,
+
+        updatedAt:
+          now,
       },
     ];
   }
 
-  library.activeResumeId = id;
+  library.activeResumeId =
+    id;
 
-  writeLibrary(library);
+  writeLibrary(
+    library,
+  );
 
   return true;
 }
@@ -310,7 +430,8 @@ export function updateResumeName(
     readResumeLibrary();
 
   const cleanName =
-    name.trim() || "My Resume";
+    name.trim() ||
+    "My Resume";
 
   library.items =
     library.items.map(
@@ -318,13 +439,18 @@ export function updateResumeName(
         item.id === id
           ? {
               ...item,
+
               name: cleanName,
-              updatedAt: Date.now(),
+
+              updatedAt:
+                Date.now(),
             }
           : item,
     );
 
-  writeLibrary(library);
+  writeLibrary(
+    library,
+  );
 }
 
 /* ============================================================
@@ -332,7 +458,7 @@ export function updateResumeName(
  * ============================================================ */
 
 export function setActiveResumeId(
-  id: string,
+  id: string | null,
 ) {
   if (!isBrowser()) {
     return;
@@ -341,18 +467,37 @@ export function setActiveResumeId(
   const library =
     readResumeLibrary();
 
+  /*
+   * No active resume.
+   */
+
+  if (id === null) {
+    library.activeResumeId =
+      null;
+
+    writeLibrary(
+      library,
+    );
+
+    return;
+  }
+
   const exists =
     library.items.some(
-      (item) => item.id === id,
+      (item) =>
+        item.id === id,
     );
 
   if (!exists) {
     return;
   }
 
-  library.activeResumeId = id;
+  library.activeResumeId =
+    id;
 
-  writeLibrary(library);
+  writeLibrary(
+    library,
+  );
 }
 
 export function getActiveResumeId() {
@@ -362,6 +507,12 @@ export function getActiveResumeId() {
 
 /* ============================================================
  * INITIAL LIBRARY
+ *
+ * IMPORTANT:
+ *
+ * An empty library is a valid state.
+ *
+ * We intentionally DO NOT create a resume here.
  * ============================================================ */
 
 export function ensureResumeLibrary(
@@ -374,7 +525,14 @@ export function ensureResumeLibrary(
   const library =
     readResumeLibrary();
 
-  if (library.items.length > 0) {
+  /*
+   * Existing library.
+   */
+
+  if (
+    library.items.length >
+    0
+  ) {
     if (
       !library.activeResumeId ||
       !library.items.some(
@@ -386,44 +544,35 @@ export function ensureResumeLibrary(
       library.activeResumeId =
         library.items[0].id;
 
-      writeLibrary(library);
+      writeLibrary(
+        library,
+      );
     }
 
     return library;
   }
 
-  const id = createId();
-  const now = Date.now();
+  /*
+   * IMPORTANT:
+   *
+   * Do not automatically create the first resume.
+   *
+   * The user must explicitly click
+   * "Create Resume".
+   */
 
-  const name =
-    currentState.resumeData.personalInfo.fullName?.trim() ||
-    "My Resume";
-
-  const firstItem: ResumeLibraryItem = {
-    id,
-    name,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  writeResumeSnapshot(
-    id,
-    currentState,
-  );
-
-  const next: StoredLibrary = {
-    version: LIBRARY_VERSION,
-    activeResumeId: id,
-    items: [firstItem],
-  };
-
-  writeLibrary(next);
-
-  return next;
+  return library;
 }
 
 /* ============================================================
  * CREATE NEW RESUME
+ *
+ * IMPORTANT:
+ *
+ * The current global editor store is NEVER reset
+ * while constructing the new resume.
+ *
+ * A detached store is used instead.
  * ============================================================ */
 
 export function createResumeFromCurrent(
@@ -439,12 +588,18 @@ export function createResumeFromCurrent(
   const library =
     readResumeLibrary();
 
-  const id = createId();
-  const now = Date.now();
+  const id =
+    createId();
+
+  const now =
+    Date.now();
 
   /*
-   * Save the current resume first.
+   * ==========================================================
+   * 1. SAVE CURRENT RESUME
+   * ==========================================================
    */
+
   const activeId =
     library.activeResumeId;
 
@@ -454,8 +609,10 @@ export function createResumeFromCurrent(
       {
         resumeData:
           state.resumeData,
+
         settings:
           state.settings,
+
         document:
           state.document,
       },
@@ -463,41 +620,78 @@ export function createResumeFromCurrent(
   }
 
   /*
-   * Reset the store for the new resume.
+   * ==========================================================
+   * 2. CREATE DETACHED WORKSPACE
+   * ==========================================================
    */
-  state.resetResume();
 
-  let nextState =
-    resumeStore().getState();
+  const currentSnapshot =
+    cloneSnapshot({
+      resumeData:
+        state.resumeData,
+
+      settings:
+        state.settings,
+
+      document:
+        state.document,
+    });
+
+  const draftStore =
+    createDetachedStore(
+      currentSnapshot,
+    );
 
   /*
-   * Apply selected template.
+   * ==========================================================
+   * 3. RESET ONLY THE DETACHED STORE
+   * ==========================================================
    */
-  if (options.presetId) {
-    nextState.setPreset(
+
+  draftStore
+    .getState()
+    .resetResume();
+
+  let draftState =
+    draftStore.getState();
+
+  /*
+   * ==========================================================
+   * 4. APPLY TEMPLATE
+   * ==========================================================
+   */
+
+  if (
+    options.presetId
+  ) {
+    draftState.setPreset(
       options.presetId,
     );
 
-    nextState =
-      resumeStore().getState();
+    draftState =
+      draftStore.getState();
   }
 
   /*
-   * Blank resume.
+   * ==========================================================
+   * 5. BLANK RESUME
+   * ==========================================================
    */
+
   if (
     options.startFrom ===
     "blank"
   ) {
     const current =
-      resumeStore().getState();
+      draftStore.getState();
 
-    resumeStore().setState({
+    draftStore.setState({
       resumeData: {
         ...current.resumeData,
 
         personalInfo: {
-          ...current.resumeData
+          ...current
+            .resumeData
             .personalInfo,
 
           fullName: "",
@@ -525,54 +719,113 @@ export function createResumeFromCurrent(
       },
     });
 
-    nextState =
-      resumeStore().getState();
+    draftState =
+      draftStore.getState();
   }
 
   /*
-   * Save new snapshot.
+   * ==========================================================
+   * 6. CREATE COMPLETELY INDEPENDENT SNAPSHOT
+   * ==========================================================
    */
+
+  const newSnapshot =
+    cloneSnapshot({
+      resumeData:
+        draftState.resumeData,
+
+      settings:
+        draftState.settings,
+
+      document:
+        draftState.document,
+    });
+
+  /*
+   * ==========================================================
+   * 7. SAVE NEW SNAPSHOT
+   * ==========================================================
+   */
+
   writeResumeSnapshot(
     id,
-    {
-      resumeData:
-        nextState.resumeData,
-      settings:
-        nextState.settings,
-      document:
-        nextState.document,
-    },
+    newSnapshot,
   );
+
+  /*
+   * ==========================================================
+   * 8. CREATE LIBRARY ITEM
+   * ==========================================================
+   */
 
   const requestedName =
     options.name?.trim();
 
   const fallbackName =
-    nextState.resumeData.personalInfo.fullName?.trim() ||
+    newSnapshot
+      .resumeData
+      .personalInfo
+      .fullName
+      ?.trim() ||
     "My Resume";
 
-  const item: ResumeLibraryItem = {
-    id,
-    name:
-      requestedName ||
-      (
-        fallbackName ===
-        "John Doe"
-          ? "My Resume"
-          : fallbackName
-      ),
-    createdAt: now,
-    updatedAt: now,
-  };
+  const item: ResumeLibraryItem =
+    {
+      id,
+
+      name:
+        requestedName ||
+        (
+          fallbackName ===
+          "John Doe"
+            ? "My Resume"
+            : fallbackName
+        ),
+
+      createdAt:
+        now,
+
+      updatedAt:
+        now,
+    };
+
+  /*
+   * ==========================================================
+   * 9. ADD TO LIBRARY
+   * ==========================================================
+   */
 
   library.items = [
     ...library.items,
+
     item,
   ];
 
-  library.activeResumeId = id;
+  library.activeResumeId =
+    id;
 
-  writeLibrary(library);
+  writeLibrary(
+    library,
+  );
+
+  /*
+   * ==========================================================
+   * 10. LOAD ONLY THE NEW RESUME INTO EDITOR
+   * ==========================================================
+   */
+
+  resumeStore().setState({
+    ...newSnapshot,
+  });
+
+  /*
+   * Never inherit undo history from old resume.
+   */
+
+  resumeStore()
+    .temporal
+    .getState()
+    .clear();
 
   return item;
 }
@@ -595,16 +848,29 @@ export function switchResume(
     return false;
   }
 
-  setActiveResumeId(id);
+  /*
+   * Mark active.
+   */
+
+  setActiveResumeId(
+    id,
+  );
+
+  /*
+   * Load a deep-cloned snapshot.
+   */
 
   resumeStore().setState({
-    ...snapshot,
+    ...cloneSnapshot(
+      snapshot,
+    ),
   });
 
   /*
    * Never carry undo/redo history
    * between resumes.
    */
+
   resumeStore()
     .temporal
     .getState()
@@ -615,6 +881,10 @@ export function switchResume(
 
 /* ============================================================
  * DELETE RESUME
+ *
+ * IMPORTANT:
+ *
+ * ZERO resumes is valid.
  * ============================================================ */
 
 export function deleteResume(
@@ -627,31 +897,68 @@ export function deleteResume(
   const library =
     readResumeLibrary();
 
-  /*
-   * Always keep at least one resume.
-   */
-  if (library.items.length <= 1) {
+  const exists =
+    library.items.some(
+      (item) =>
+        item.id === id,
+    );
+
+  if (!exists) {
     return false;
   }
 
   const wasActive =
-    library.activeResumeId === id;
+    library.activeResumeId ===
+    id;
+
+  /*
+   * Remove item.
+   */
 
   const nextItems =
     library.items.filter(
-      (item) => item.id !== id,
+      (item) =>
+        item.id !== id,
     );
 
-  library.items = nextItems;
+  library.items =
+    nextItems;
+
+  /*
+   * If active resume was deleted:
+   *
+   * - use another resume if available
+   * - otherwise null
+   */
 
   if (wasActive) {
     library.activeResumeId =
-      nextItems[0]?.id ?? null;
+      nextItems[0]?.id ??
+      null;
   }
 
-  writeLibrary(library);
+  /*
+   * Save library BEFORE loading
+   * another resume.
+   */
 
-  removeResumeSnapshot(id);
+  writeLibrary(
+    library,
+  );
+
+  /*
+   * Remove actual snapshot.
+   */
+
+  removeResumeSnapshot(
+    id,
+  );
+
+  /*
+   * ==========================================================
+   * ANOTHER RESUME EXISTS
+   * ==========================================================
+   */
 
   if (
     wasActive &&
@@ -660,6 +967,33 @@ export function deleteResume(
     switchResume(
       library.activeResumeId,
     );
+
+    return true;
+  }
+
+  /*
+   * ==========================================================
+   * ZERO RESUMES REMAIN
+   * ==========================================================
+   */
+
+  if (
+    wasActive &&
+    !library.activeResumeId
+  ) {
+    /*
+     * Clear editor so deleted data does not remain
+     * visible in the shared store.
+     */
+
+    resumeStore()
+      .getState()
+      .resetResume();
+
+    resumeStore()
+      .temporal
+      .getState()
+      .clear();
   }
 
   return true;
@@ -687,40 +1021,78 @@ export function duplicateResume(
   const library =
     readResumeLibrary();
 
-  const newId = createId();
-  const now = Date.now();
+  const newId =
+    createId();
+
+  const now =
+    Date.now();
 
   const sourceItem =
     library.items.find(
-      (item) => item.id === id,
+      (item) =>
+        item.id === id,
     );
 
-  const newItem: ResumeLibraryItem = {
-    id: newId,
-    name:
-      name?.trim() ||
-      `${sourceItem?.name || "My Resume"} Copy`,
-    createdAt: now,
-    updatedAt: now,
-  };
+  /*
+   * Deep clone source.
+   */
+
+  const clonedSource =
+    cloneSnapshot(
+      source,
+    );
+
+  const newItem: ResumeLibraryItem =
+    {
+      id: newId,
+
+      name:
+        name?.trim() ||
+        `${sourceItem?.name || "My Resume"} Copy`,
+
+      createdAt:
+        now,
+
+      updatedAt:
+        now,
+    };
+
+  /*
+   * Save independent snapshot.
+   */
 
   writeResumeSnapshot(
     newId,
-    source,
+    clonedSource,
   );
+
+  /*
+   * Add library item.
+   */
 
   library.items = [
     ...library.items,
+
     newItem,
   ];
+
+  /*
+   * Duplicate becomes active.
+   */
 
   library.activeResumeId =
     newId;
 
-  writeLibrary(library);
+  writeLibrary(
+    library,
+  );
+
+  /*
+   * Load duplicate into editor.
+   */
 
   resumeStore().setState({
-    ...source,
+    ...clonedSource,
   });
 
   resumeStore()

@@ -2,6 +2,7 @@
 
 import {
   ChangeEvent,
+  KeyboardEvent,
   useEffect,
   useState,
 } from "react";
@@ -31,6 +32,7 @@ import {
 
 import {
   createResumeFromCurrent,
+  saveActiveResume,
 } from "@/lib/store/resume-library";
 
 import {
@@ -39,6 +41,7 @@ import {
 
 interface CreateResumeDialogProps {
   open: boolean;
+
   onOpenChange: (
     open: boolean,
   ) => void;
@@ -93,6 +96,12 @@ export function CreateResumeDialog({
   const [error, setError] =
     useState<string | null>(null);
 
+  /*
+   * ==========================================================
+   * PRESETS
+   * ==========================================================
+   */
+
   const presets = PRESET_IDS.map(
     (id) =>
       buildPreset(
@@ -101,27 +110,50 @@ export function CreateResumeDialog({
       ),
   );
 
+  /*
+   * ==========================================================
+   * RESET DIALOG STATE WHEN OPENED
+   * ==========================================================
+   */
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      return;
+    }
 
     setResumeName("My Resume");
+
     setStartMode("sample");
+
     setSelectedPreset(
       PRESET_IDS[0] ?? "classic",
     );
+
     setImportFile(null);
+
     setError(null);
+
     setIsCreating(false);
   }, [open]);
 
+  /*
+   * ==========================================================
+   * ESCAPE KEY
+   * ==========================================================
+   */
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      return;
+    }
 
     const handleKeyDown = (
-      event: KeyboardEvent,
+      event: globalThis.KeyboardEvent,
     ) => {
       if (event.key === "Escape") {
-        onOpenChange(false);
+        if (!isCreating) {
+          onOpenChange(false);
+        }
       }
     };
 
@@ -138,12 +170,25 @@ export function CreateResumeDialog({
     };
   }, [
     open,
+    isCreating,
     onOpenChange,
   ]);
+
+  /*
+   * ==========================================================
+   * CLOSED
+   * ==========================================================
+   */
 
   if (!open) {
     return null;
   }
+
+  /*
+   * ==========================================================
+   * FILE CHANGE
+   * ==========================================================
+   */
 
   const handleFileChange = (
     event: ChangeEvent<HTMLInputElement>,
@@ -155,17 +200,25 @@ export function CreateResumeDialog({
     setError(null);
   };
 
+  /*
+   * ==========================================================
+   * TEMPLATE SELECT
+   * ==========================================================
+   */
+
   const handleTemplateSelect = (
     presetId: string,
   ) => {
-    if (isCreating) return;
+    if (isCreating) {
+      return;
+    }
 
     setSelectedPreset(presetId);
     setError(null);
   };
 
   const handleTemplateKeyDown = (
-    event: React.KeyboardEvent<HTMLDivElement>,
+    event: KeyboardEvent<HTMLDivElement>,
     presetId: string,
   ) => {
     if (
@@ -173,20 +226,50 @@ export function CreateResumeDialog({
       event.key === " "
     ) {
       event.preventDefault();
-      handleTemplateSelect(presetId);
+
+      handleTemplateSelect(
+        presetId,
+      );
     }
   };
+
+  /*
+   * ==========================================================
+   * CREATE
+   * ==========================================================
+   *
+   * IMPORTANT:
+   *
+   * createResumeFromCurrent() now creates the NEW resume
+   * using a detached store.
+   *
+   * It does NOT reset the currently opened resume.
+   * ==========================================================
+   */
 
   const handleCreate = async () => {
     const trimmedName =
       resumeName.trim();
 
+    /*
+     * --------------------------------------------------------
+     * VALIDATE NAME
+     * --------------------------------------------------------
+     */
+
     if (!trimmedName) {
       setError(
         "Please enter a name for your resume.",
       );
+
       return;
     }
+
+    /*
+     * --------------------------------------------------------
+     * VALIDATE IMPORT
+     * --------------------------------------------------------
+     */
 
     if (
       startMode === "import" &&
@@ -195,6 +278,7 @@ export function CreateResumeDialog({
       setError(
         "Please choose a file to import.",
       );
+
       return;
     }
 
@@ -203,15 +287,19 @@ export function CreateResumeDialog({
 
     try {
       /*
-       * Import currently supports ZenithAI JSON.
-       *
-       * We create the resume first, then replace
-       * its data with the imported snapshot and save it.
+       * ======================================================
+       * IMPORT
+       * ======================================================
        */
+
       if (
         startMode === "import" &&
         importFile
       ) {
+        /*
+         * Only ZenithAI JSON is supported.
+         */
+
         if (
           !importFile.name
             .toLowerCase()
@@ -220,15 +308,36 @@ export function CreateResumeDialog({
           setError(
             "For now, import supports ZenithAI JSON resume files.",
           );
+
           setIsCreating(false);
+
           return;
         }
+
+        /*
+         * Read file.
+         */
 
         const text =
           await importFile.text();
 
-        const parsed =
-          JSON.parse(text);
+        /*
+         * Parse JSON.
+         */
+
+        let parsed: any;
+
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          throw new Error(
+            "INVALID_IMPORT",
+          );
+        }
+
+        /*
+         * Validate snapshot shape.
+         */
 
         if (
           !parsed?.resumeData ||
@@ -240,20 +349,52 @@ export function CreateResumeDialog({
           );
         }
 
+        /*
+         * Get the CURRENT editor state.
+         *
+         * This is only used as the source required by
+         * createResumeFromCurrent().
+         *
+         * The function itself will construct the new
+         * resume in a detached store.
+         */
+
         const current =
           resumeStore().getState();
+
+        /*
+         * Create a NEW resume.
+         *
+         * This will:
+         *
+         * 1. Save the current resume.
+         * 2. Create a new detached resume.
+         * 3. Save it under a new ID.
+         * 4. Make the new resume active.
+         *
+         * It does NOT reset the old resume.
+         */
 
         const created =
           createResumeFromCurrent(
             current,
             {
               name: trimmedName,
+
               startFrom: "blank",
-              presetId: selectedPreset,
+
+              presetId:
+                selectedPreset,
             },
           );
 
-        resumeStore().setState({
+        /*
+         * ------------------------------------------------------
+         * Replace ONLY the new resume with imported data.
+         * ------------------------------------------------------
+         */
+
+        const importedSnapshot = {
           resumeData:
             parsed.resumeData,
 
@@ -262,78 +403,111 @@ export function CreateResumeDialog({
 
           document:
             parsed.document,
-        });
+        };
 
         /*
-         * Persist imported state.
+         * Load imported state into editor.
          */
-        const {
-          saveActiveResume,
-        } = await import(
-          "@/lib/store/resume-library"
+
+        resumeStore().setState(
+          importedSnapshot,
         );
+
+        /*
+         * Clear undo history.
+         */
+
+        resumeStore()
+          .temporal
+          .getState()
+          .clear();
+
+        /*
+         * Persist imported snapshot under ONLY
+         * the newly-created resume ID.
+         */
 
         saveActiveResume(
           created.id,
-          {
-            resumeData:
-              parsed.resumeData,
-
-            settings:
-              parsed.settings,
-
-            document:
-              parsed.document,
-          },
+          importedSnapshot,
         );
+
+        /*
+         * Close dialog.
+         */
 
         onOpenChange(false);
 
+        /*
+         * Open the newly imported resume.
+         */
+
         router.push(
-          `/builder/editor?id=${created.id}`,
+          `/builder/editor?id=${encodeURIComponent(
+            created.id,
+          )}`,
         );
 
         return;
       }
 
       /*
-       * Normal sample / blank creation.
-       *
-       * The library function now handles:
-       * - saving the old resume
-       * - resetting
-       * - applying template
-       * - blanking content
-       * - saving the final snapshot
-       * - creating the library item
+       * ======================================================
+       * NORMAL SAMPLE / BLANK CREATION
+       * ======================================================
        */
+
       const current =
         resumeStore().getState();
+
+      /*
+       * Create the new resume.
+       *
+       * IMPORTANT:
+       *
+       * The current resume is NOT reset.
+       */
 
       const created =
         createResumeFromCurrent(
           current,
           {
             name: trimmedName,
+
             startFrom:
               startMode === "blank"
                 ? "blank"
                 : "sample",
+
             presetId:
               selectedPreset,
           },
         );
 
+      /*
+       * Close dialog.
+       */
+
       onOpenChange(false);
 
+      /*
+       * Open new resume.
+       */
+
       router.push(
-        `/builder/editor?id=${created.id}`,
+        `/builder/editor?id=${encodeURIComponent(
+          created.id,
+        )}`,
       );
     } catch (err) {
       console.error(
         "Failed to create resume:",
         err,
       );
+
+      /*
+       * Invalid import.
+       */
 
       if (
         err instanceof Error &&
@@ -353,6 +527,12 @@ export function CreateResumeDialog({
     }
   };
 
+  /*
+   * ==========================================================
+   * UI
+   * ==========================================================
+   */
+
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
@@ -364,7 +544,9 @@ export function CreateResumeDialog({
           event.target ===
           event.currentTarget
         ) {
-          onOpenChange(false);
+          if (!isCreating) {
+            onOpenChange(false);
+          }
         }
       }}
     >
@@ -374,14 +556,19 @@ export function CreateResumeDialog({
           event.stopPropagation()
         }
       >
+        {/* ====================================================
+            HEADER
+        ==================================================== */}
+
         <div className="shrink-0 border-b border-border px-6 pb-5 pt-6">
           <button
             type="button"
             onClick={() =>
               onOpenChange(false)
             }
+            disabled={isCreating}
             aria-label="Close"
-            className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
           >
             <X className="size-5" />
           </button>
@@ -399,7 +586,15 @@ export function CreateResumeDialog({
           </p>
         </div>
 
+        {/* ====================================================
+            BODY
+        ==================================================== */}
+
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          {/* ==================================================
+              RESUME NAME
+          ================================================== */}
+
           <div>
             <label
               htmlFor="new-resume-name"
@@ -420,11 +615,16 @@ export function CreateResumeDialog({
                   )
                 }
                 autoFocus
-                className="h-10 w-full rounded-xl border border-border bg-muted/70 pl-10 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
+                disabled={isCreating}
+                className="h-10 w-full rounded-xl border border-border bg-muted/70 pl-10 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60"
                 placeholder="Software Engineer"
               />
             </div>
           </div>
+
+          {/* ==================================================
+              START MODE
+          ================================================== */}
 
           <div className="mt-6">
             <p className="text-sm font-semibold">
@@ -442,10 +642,12 @@ export function CreateResumeDialog({
                     <button
                       key={option.id}
                       type="button"
+                      disabled={isCreating}
                       onClick={() => {
                         setStartMode(
                           option.id,
                         );
+
                         setError(null);
                       }}
                       className={cn(
@@ -453,6 +655,7 @@ export function CreateResumeDialog({
                         active
                           ? "bg-background text-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground",
+                        "disabled:pointer-events-none disabled:opacity-50",
                       )}
                     >
                       {option.label}
@@ -461,6 +664,10 @@ export function CreateResumeDialog({
                 },
               )}
             </div>
+
+            {/* ==================================================
+                IMPORT FILE
+            ================================================== */}
 
             {startMode ===
               "import" && (
@@ -490,6 +697,7 @@ export function CreateResumeDialog({
                     type="file"
                     accept=".json,application/json"
                     className="sr-only"
+                    disabled={isCreating}
                     onChange={
                       handleFileChange
                     }
@@ -498,6 +706,10 @@ export function CreateResumeDialog({
               </div>
             )}
           </div>
+
+          {/* ==================================================
+              TEMPLATE
+          ================================================== */}
 
           <div className="mt-6">
             <div className="flex items-center justify-between">
@@ -549,6 +761,8 @@ export function CreateResumeDialog({
                         selected
                           ? "border-primary bg-primary/5 ring-1 ring-primary"
                           : "border-border bg-muted/20 hover:border-primary/50 hover:bg-muted/30",
+                        isCreating &&
+                          "pointer-events-none opacity-50",
                       )}
                     >
                       <div
@@ -590,12 +804,20 @@ export function CreateResumeDialog({
             </div>
           </div>
 
+          {/* ==================================================
+              ERROR
+          ================================================== */}
+
           {error && (
             <p className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {error}
             </p>
           )}
         </div>
+
+        {/* ====================================================
+            FOOTER
+        ==================================================== */}
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-6 py-4">
           <button
