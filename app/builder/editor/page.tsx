@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Suspense,
   useEffect,
   useState,
 } from "react";
@@ -28,23 +29,33 @@ import {
   FileText,
 } from "lucide-react";
 
-export default function ResumeEditorPage() {
+/**
+ * ==========================================================
+ * EDITOR CONTENT
+ * ==========================================================
+ *
+ * This component is intentionally separated from the page
+ * wrapper so useSearchParams() is rendered inside Suspense.
+ *
+ * This is required by Next.js 16 during production builds.
+ */
+function ResumeEditorContent() {
   const searchParams =
     useSearchParams();
 
-  /*
+  /**
    * Resume ID from:
    *
    * /builder/editor?id=<resume-id>
    */
-
   const resumeId =
-    searchParams.get("id");
+    searchParams.get(
+      "id",
+    );
 
-  /*
+  /**
    * Zustand hydration.
    */
-
   const hasHydrated =
     useResumeStore(
       (state) =>
@@ -61,12 +72,11 @@ export default function ResumeEditorPage() {
     setResumeNotFound,
   ] = useState(false);
 
-  /*
+  /**
    * ==========================================================
    * LOAD RESUME
    * ==========================================================
    */
-
   useEffect(() => {
     if (!hasHydrated) {
       return;
@@ -76,22 +86,20 @@ export default function ResumeEditorPage() {
       true,
     );
 
-    /*
+    /**
      * --------------------------------------------------------
      * If URL contains an ID, that ID is authoritative.
      * --------------------------------------------------------
      */
-
     if (resumeId) {
       const snapshot =
         readResumeSnapshot(
           resumeId,
         );
 
-      /*
+      /**
        * Resume does not exist.
        */
-
       if (!snapshot) {
         setResumeNotFound(
           true,
@@ -104,13 +112,12 @@ export default function ResumeEditorPage() {
         return;
       }
 
-      /*
+      /**
        * Load ONLY this resume.
        *
        * Deep clone it so the editor doesn't accidentally
        * share nested references with localStorage data.
        */
-
       const clonedSnapshot =
         structuredClone(
           snapshot,
@@ -127,18 +134,16 @@ export default function ResumeEditorPage() {
           clonedSnapshot.document,
       });
 
-      /*
-       * Mark it active.
+      /**
+       * Mark this resume active.
        */
-
       setActiveResumeId(
         resumeId,
       );
 
-      /*
+      /**
        * Clear undo/redo history.
        */
-
       resumeStore()
         .temporal
         .getState()
@@ -155,14 +160,13 @@ export default function ResumeEditorPage() {
       return;
     }
 
-    /*
+    /**
      * --------------------------------------------------------
      * No ID in URL.
      *
      * Fall back to active library resume.
      * --------------------------------------------------------
      */
-
     const library =
       readResumeLibrary();
 
@@ -192,6 +196,9 @@ export default function ResumeEditorPage() {
             clonedSnapshot.document,
         });
 
+        /**
+         * Clear undo/redo history.
+         */
         resumeStore()
           .temporal
           .getState()
@@ -209,12 +216,11 @@ export default function ResumeEditorPage() {
       }
     }
 
-    /*
+    /**
      * --------------------------------------------------------
      * No resume exists.
      * --------------------------------------------------------
      */
-
     setResumeNotFound(
       true,
     );
@@ -227,12 +233,11 @@ export default function ResumeEditorPage() {
     resumeId,
   ]);
 
-  /*
+  /**
    * ==========================================================
    * HYDRATION / RESUME LOADING
    * ==========================================================
    */
-
   if (
     !hasHydrated ||
     isLoadingResume
@@ -260,12 +265,11 @@ export default function ResumeEditorPage() {
     );
   }
 
-  /*
+  /**
    * ==========================================================
    * RESUME NOT FOUND
    * ==========================================================
    */
-
   if (resumeNotFound) {
     return (
       <main className="flex min-h-full items-center justify-center bg-background px-6">
@@ -312,12 +316,11 @@ export default function ResumeEditorPage() {
     );
   }
 
-  /*
+  /**
    * ==========================================================
    * EDITOR
    * ==========================================================
    */
-
   return (
     <main
       data-print-passthrough
@@ -325,5 +328,43 @@ export default function ResumeEditorPage() {
     >
       <ResumePreview />
     </main>
+  );
+}
+
+/**
+ * ============================================================
+ * PAGE
+ * ============================================================
+ *
+ * Next.js 16 requires useSearchParams() to be rendered
+ * beneath a Suspense boundary during production builds.
+ */
+export default function ResumeEditorPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-full items-center justify-center bg-background">
+          <div className="flex flex-col items-center gap-4">
+            <div className="relative flex h-14 w-14 items-center justify-center">
+              <div className="absolute inset-0 animate-spin rounded-full border-2 border-muted border-t-primary" />
+
+              <FileText className="h-5 w-5 text-primary" />
+            </div>
+
+            <div className="text-center">
+              <h2 className="text-sm font-semibold">
+                Loading your workspace
+              </h2>
+
+              <p className="mt-1 text-xs text-muted-foreground">
+                Preparing your resume builder...
+              </p>
+            </div>
+          </div>
+        </main>
+      }
+    >
+      <ResumeEditorContent />
+    </Suspense>
   );
 }
