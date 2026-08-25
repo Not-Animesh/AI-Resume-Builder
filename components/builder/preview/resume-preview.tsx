@@ -17,7 +17,12 @@ import { useResumeStore } from "@/lib/store/useResumeStore";
 import { cn } from "@/lib/utils";
 import { LeftSidebar } from "@/components/builder/left-sidebar/left-sidebar";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
 import { ContentEditor } from "@/components/builder/content/content-editor";
 import { ArrangeBoard } from "@/components/builder/arrange/arrange-board";
 import { PaginatedResume } from "./canvas/paginated-resume";
@@ -30,10 +35,17 @@ import {
   List,
 } from "lucide-react";
 
-export type BuilderMode = "design" | "content" | "arrange";
+export type BuilderMode =
+  | "design"
+  | "content"
+  | "arrange";
 
 /**
  * Editable paper sheet.
+ *
+ * This component is intentionally defensive about
+ * dimensions so invalid values such as NaN or Infinity
+ * can never reach the DOM style attribute.
  */
 function EditableSheet({
   sheetRef,
@@ -57,13 +69,21 @@ function EditableSheet({
       const sheet = sheetRef.current;
       const target = e.target as Node | null;
 
-      if (!sheet || !target) return;
+      if (!sheet || !target) {
+        return;
+      }
 
       if (
         sheet.contains(target) ||
         (target instanceof Element &&
-          (target.closest("[data-radix-popper-content-wrapper]") ||
-            target.closest("[data-keeps-selection]")))
+          (
+            target.closest(
+              "[data-radix-popper-content-wrapper]",
+            ) ||
+            target.closest(
+              "[data-keeps-selection]",
+            )
+          ))
       ) {
         return;
       }
@@ -77,21 +97,56 @@ function EditableSheet({
       }
     };
 
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener(
+      "mousedown",
+      onPointerDown,
+    );
+
+    document.addEventListener(
+      "keydown",
+      onKeyDown,
+    );
 
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener(
+        "mousedown",
+        onPointerDown,
+      );
+
+      document.removeEventListener(
+        "keydown",
+        onKeyDown,
+      );
     };
   }, [setActivePath, sheetRef]);
+
+  /*
+   * Never allow invalid CSS dimensions.
+   */
+  const safeScale =
+    Number.isFinite(fitScale) &&
+    fitScale > 0
+      ? fitScale
+      : 1;
+
+  const safeWidth =
+    Number.isFinite(outerWidth) &&
+    outerWidth > 0
+      ? outerWidth
+      : 0;
+
+  const safeHeight =
+    Number.isFinite(paperHeight) &&
+    paperHeight > 0
+      ? paperHeight * safeScale
+      : undefined;
 
   return (
     <div
       data-print-passthrough
       style={{
-        width: outerWidth,
-        height: paperHeight ? paperHeight * fitScale : undefined,
+        width: safeWidth || undefined,
+        height: safeHeight,
       }}
     >
       <div
@@ -166,136 +221,277 @@ function ModeSwitcher({
 }
 
 export function ResumePreview() {
-  const { resumeData, settings } = useResumeStore();
+  const {
+    resumeData,
+    settings,
+  } = useResumeStore();
+
   const doc = useDocument();
 
-  const contentRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const contentRef =
+    useRef<HTMLDivElement>(null);
+
+  const containerRef =
+    useRef<HTMLDivElement>(null);
 
   const isDownloading = false;
 
-  const [fitScale, setFitScale] = useState(1);
-  const [zoom] = useState<"fit" | number>("fit");
+  const [fitScale, setFitScale] =
+    useState(1);
 
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [zoom] =
+    useState<"fit" | number>("fit");
 
-  const [mode, setMode] = useState<BuilderMode>("design");
+  const [panelOpen, setPanelOpen] =
+    useState(true);
 
-  const [pageCount, setPageCount] = useState(1);
-  const [paperHeight, setPaperHeight] = useState(0);
+  const [sidebarOpen, setSidebarOpen] =
+    useState(true);
 
-  const scale = zoom === "fit" ? fitScale : zoom;
+  const [mode, setMode] =
+    useState<BuilderMode>("design");
 
+  const [pageCount, setPageCount] =
+    useState(1);
+
+  const [paperHeight, setPaperHeight] =
+    useState(0);
+
+  const scale =
+    zoom === "fit"
+      ? fitScale
+      : zoom;
+
+  /*
+   * Always calculate a valid paper width.
+   */
   const paperPxWidth =
-    settings.documentSize === "Letter" ? 816 : 794;
+    settings.documentSize === "Letter"
+      ? 816
+      : 794;
 
   /**
    * Calculate fit-to-width.
    */
   useEffect(() => {
-    const el = containerRef.current;
+    const el =
+      containerRef.current;
 
-    if (!el) return;
+    if (!el) {
+      return;
+    }
 
     const update = () => {
-      const styles = getComputedStyle(el);
+      const styles =
+        getComputedStyle(el);
+
+      const paddingLeft =
+        parseFloat(
+          styles.paddingLeft,
+        ) || 0;
+
+      const paddingRight =
+        parseFloat(
+          styles.paddingRight,
+        ) || 0;
 
       const available =
         el.clientWidth -
-        parseFloat(styles.paddingLeft) -
-        parseFloat(styles.paddingRight);
+        paddingLeft -
+        paddingRight;
 
-      setFitScale(
-        Math.min(1, available / paperPxWidth),
-      );
+      /*
+       * During initial rendering,
+       * clientWidth can temporarily be 0.
+       */
+      if (
+        !Number.isFinite(
+          available,
+        ) ||
+        available <= 0
+      ) {
+        return;
+      }
+
+      const nextScale =
+        Math.min(
+          1,
+          available /
+            paperPxWidth,
+        );
+
+      /*
+       * Never put NaN or Infinity
+       * into React state.
+       */
+      if (
+        Number.isFinite(
+          nextScale,
+        ) &&
+        nextScale > 0
+      ) {
+        setFitScale(
+          nextScale,
+        );
+      }
     };
 
     update();
 
-    const observer = new ResizeObserver(update);
+    const observer =
+      new ResizeObserver(
+        update,
+      );
+
     observer.observe(el);
 
-    return () => observer.disconnect();
-  }, [paperPxWidth, sidebarOpen, panelOpen, mode]);
+    return () =>
+      observer.disconnect();
+  }, [
+    paperPxWidth,
+    sidebarOpen,
+    panelOpen,
+    mode,
+  ]);
 
   /**
    * Track paper height.
    */
   useEffect(() => {
-    const el = contentRef.current;
+    const el =
+      contentRef.current;
 
-    if (!el) return;
+    if (!el) {
+      return;
+    }
 
-    const observer = new ResizeObserver(() => {
-      setPaperHeight(el.offsetHeight);
-    });
+    const updateHeight = () => {
+      const height =
+        el.offsetHeight;
+
+      if (
+        Number.isFinite(
+          height,
+        ) &&
+        height >= 0
+      ) {
+        setPaperHeight(
+          height,
+        );
+      }
+    };
+
+    const observer =
+      new ResizeObserver(
+        updateHeight,
+      );
 
     observer.observe(el);
-    setPaperHeight(el.offsetHeight);
 
-    return () => observer.disconnect();
+    updateHeight();
+
+    return () =>
+      observer.disconnect();
   }, []);
 
   /**
    * Print.
    */
-  const handlePrint = async () => {
-    await document.fonts?.ready;
-    window.print();
-  };
+  const handlePrint =
+    async () => {
+      await document.fonts?.ready;
+      window.print();
+    };
 
   /**
    * ATS text export.
    */
-  const handleDownloadAts = () => {
-    const text = toAtsText(
-      doc,
-      resumeData,
-      settings,
-    );
+  const handleDownloadAts =
+    () => {
+      const text =
+        toAtsText(
+          doc,
+          resumeData,
+          settings,
+        );
 
-    const blob = new Blob([text], {
-      type: "text/plain;charset=utf-8",
-    });
+      const blob =
+        new Blob(
+          [text],
+          {
+            type:
+              "text/plain;charset=utf-8",
+          },
+        );
 
-    const url = URL.createObjectURL(blob);
+      const url =
+        URL.createObjectURL(
+          blob,
+        );
 
-    const link = document.createElement("a");
+      const link =
+        document.createElement(
+          "a",
+        );
 
-    link.href = url;
+      link.href = url;
 
-    link.download = `${resumeData.personalInfo.fullName.replace(
-      /\s+/g,
-      "_",
-    )}_Resume_ATS.txt`;
+      link.download =
+        `${resumeData.personalInfo.fullName.replace(
+          /\s+/g,
+          "_",
+        )}_Resume_ATS.txt`;
 
-    document.body.appendChild(link);
+      document.body.appendChild(
+        link,
+      );
 
-    link.click();
+      link.click();
 
-    document.body.removeChild(link);
+      document.body.removeChild(
+        link,
+      );
 
-    URL.revokeObjectURL(url);
-  };
+      URL.revokeObjectURL(
+        url,
+      );
+    };
 
   /**
    * PDF download.
    */
-  const handleDownloadPdf = async () => {
-    const previous = document.title;
+  const handleDownloadPdf =
+    async () => {
+      const previous =
+        document.title;
 
-    document.title = `${resumeData.personalInfo.fullName.replace(
-      /\s+/g,
-      "_",
-    )}_Resume`;
+      document.title =
+        `${resumeData.personalInfo.fullName.replace(
+          /\s+/g,
+          "_",
+        )}_Resume`;
 
-    await document.fonts?.ready;
+      await document.fonts?.ready;
 
-    window.print();
+      window.print();
 
-    document.title = previous;
-  };
+      document.title =
+        previous;
+    };
+
+  /*
+   * Final safety check before
+   * passing scale into CSS.
+   */
+  const safeScale =
+    Number.isFinite(scale) &&
+    scale > 0
+      ? scale
+      : 1;
+
+  const safeOuterWidth =
+    paperPxWidth *
+    safeScale;
 
   return (
     <div
@@ -306,12 +502,24 @@ export function ResumePreview() {
 
       <BuilderToolbar
         onPrint={handlePrint}
-        onDownload={handleDownloadPdf}
-        onDownloadAts={handleDownloadAts}
-        onOpenPanel={() => setPanelOpen(true)}
+        onDownload={
+          handleDownloadPdf
+        }
+        onDownloadAts={
+          handleDownloadAts
+        }
+        onOpenPanel={() =>
+          setPanelOpen(true)
+        }
         pageCount={pageCount}
-        isDownloading={isDownloading}
-        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        isDownloading={
+          isDownloading
+        }
+        onToggleSidebar={() =>
+          setSidebarOpen(
+            (open) => !open,
+          )
+        }
       />
 
       <EditingProvider editable>
@@ -325,7 +533,9 @@ export function ResumePreview() {
             <div
               className={cn(
                 "relative shrink-0 overflow-hidden border-r border-border bg-background transition-[width] duration-300 ease-out",
-                sidebarOpen ? "w-64" : "w-0",
+                sidebarOpen
+                  ? "w-64"
+                  : "w-0",
               )}
             >
               <div
@@ -336,7 +546,11 @@ export function ResumePreview() {
                     : "pointer-events-none opacity-0",
                 )}
               >
-                <LeftSidebar open={sidebarOpen} />
+                <LeftSidebar
+                  open={
+                    sidebarOpen
+                  }
+                />
               </div>
             </div>
 
@@ -348,7 +562,11 @@ export function ResumePreview() {
               {!sidebarOpen && (
                 <button
                   type="button"
-                  onClick={() => setSidebarOpen(true)}
+                  onClick={() =>
+                    setSidebarOpen(
+                      true,
+                    )
+                  }
                   aria-label="Show sidebar"
                   className="absolute left-3 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background shadow-sm transition-colors hover:bg-accent"
                 >
@@ -360,7 +578,9 @@ export function ResumePreview() {
                 {/* RESUME / CONTENT */}
 
                 <div
-                  ref={containerRef}
+                  ref={
+                    containerRef
+                  }
                   data-print-passthrough
                   className={cn(
                     "min-w-0 flex-1 overflow-auto bg-muted/30",
@@ -369,34 +589,55 @@ export function ResumePreview() {
                       : "p-0",
                   )}
                 >
-                  {mode === "content" && (
+                  {mode ===
+                    "content" && (
                     <ContentEditor />
                   )}
 
-                  {mode === "arrange" && (
+                  {mode ===
+                    "arrange" && (
                     <ArrangeBoard />
                   )}
 
                   <div
                     className={
-                      mode === "design"
+                      mode ===
+                      "design"
                         ? undefined
                         : "hidden"
                     }
                   >
                     <EditableSheet
-                      sheetRef={contentRef}
-                      fitScale={scale}
-                      paperHeight={paperHeight}
-                      outerWidth={paperPxWidth * scale}
+                      sheetRef={
+                        contentRef
+                      }
+                      fitScale={
+                        safeScale
+                      }
+                      paperHeight={
+                        paperHeight
+                      }
+                      outerWidth={
+                        safeOuterWidth
+                      }
                       sheetStyle={{
-                        fontFamily: settings.fontFamily,
-                        width: paperPxWidth,
-                        transform: `scale(${scale})`,
+                        fontFamily:
+                          settings.fontFamily,
+
+                        width:
+                          paperPxWidth,
+
+                        transform:
+                          `scale(${safeScale})`,
                       }}
                     >
                       <PaginatedResume
-                        onPageCount={setPageCount}
+                        editable={
+                          true
+                        }
+                        onPageCount={
+                          setPageCount
+                        }
                         columnFooter={(
                           column,
                           pageIndex,
@@ -404,18 +645,30 @@ export function ResumePreview() {
                           count,
                         ) => (
                           <ColumnFooter
-                            column={column}
-                            page={pageIndex}
-                            freeSpace={freeSpace}
-                            index={count}
+                            column={
+                              column
+                            }
+                            page={
+                              pageIndex
+                            }
+                            freeSpace={
+                              freeSpace
+                            }
+                            index={
+                              count
+                            }
                           />
                         )}
-                        pageWrapper={(page) => (
+                        pageWrapper={(
+                          page,
+                        ) => (
                           <div
                             className="relative shadow-xl ring-1 ring-black/10"
                             data-print-passthrough
                           >
-                            {page}
+                            {
+                              page
+                            }
                           </div>
                         )}
                       />
@@ -449,7 +702,9 @@ export function ResumePreview() {
                         <button
                           type="button"
                           onClick={() =>
-                            setPanelOpen(false)
+                            setPanelOpen(
+                              false,
+                            )
                           }
                           aria-label="Hide editor panel"
                           className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -462,22 +717,31 @@ export function ResumePreview() {
 
                       <ModeSwitcher
                         mode={mode}
-                        onMode={setMode}
+                        onMode={
+                          setMode
+                        }
                       />
 
                       <div className="min-h-0 flex-1 overflow-auto">
-                        {mode === "design" && (
+                        {mode ===
+                          "design" && (
                           <Inspector
-                            open={panelOpen}
-                            onOpenChange={setPanelOpen}
+                            open={
+                              panelOpen
+                            }
+                            onOpenChange={
+                              setPanelOpen
+                            }
                           />
                         )}
 
-                        {mode === "content" && (
+                        {mode ===
+                          "content" && (
                           <ContentEditor />
                         )}
 
-                        {mode === "arrange" && (
+                        {mode ===
+                          "arrange" && (
                           <ArrangeBoard />
                         )}
                       </div>
@@ -490,7 +754,11 @@ export function ResumePreview() {
                 {!panelOpen && (
                   <button
                     type="button"
-                    onClick={() => setPanelOpen(true)}
+                    onClick={() =>
+                      setPanelOpen(
+                        true,
+                      )
+                    }
                     aria-label="Show editor panel"
                     className="absolute right-3 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background shadow-sm transition-colors hover:bg-accent"
                   >

@@ -5,9 +5,17 @@ import {
   type ResumeState,
 } from "./useResumeStore";
 
-const LIBRARY_KEY = "zenithai-resume-library";
-const SNAPSHOT_PREFIX = "zenithai-resume-snapshot:";
-const LIBRARY_VERSION = 1;
+const LIBRARY_KEY =
+  "zenithai-resume-library";
+
+const SNAPSHOT_PREFIX =
+  "zenithai-resume-snapshot:";
+
+const LIBRARY_VERSION = 2;
+
+/* ============================================================
+ * TYPES
+ * ============================================================ */
 
 export interface ResumeLibraryItem {
   id: string;
@@ -27,6 +35,20 @@ export type ResumeSnapshot = Pick<
   "resumeData" | "settings" | "document"
 >;
 
+export type CreateResumeStartMode =
+  | "sample"
+  | "blank";
+
+export interface CreateResumeOptions {
+  name?: string;
+  startFrom?: CreateResumeStartMode;
+  presetId?: string;
+}
+
+/* ============================================================
+ * HELPERS
+ * ============================================================ */
+
 const emptyLibrary = (): StoredLibrary => ({
   version: LIBRARY_VERSION,
   activeResumeId: null,
@@ -37,6 +59,23 @@ function isBrowser() {
   return typeof window !== "undefined";
 }
 
+function createId() {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2)}`;
+}
+
+/* ============================================================
+ * LIBRARY STORAGE
+ * ============================================================ */
+
 export function readResumeLibrary(): StoredLibrary {
   if (!isBrowser()) {
     return emptyLibrary();
@@ -44,21 +83,47 @@ export function readResumeLibrary(): StoredLibrary {
 
   try {
     const raw =
-      window.localStorage.getItem(LIBRARY_KEY);
+      window.localStorage.getItem(
+        LIBRARY_KEY,
+      );
 
     if (!raw) {
       return emptyLibrary();
     }
 
-    const parsed = JSON.parse(raw) as Partial<StoredLibrary>;
+    const parsed = JSON.parse(
+      raw,
+    ) as Partial<StoredLibrary>;
+
+    const items = Array.isArray(
+      parsed.items,
+    )
+      ? parsed.items.filter(
+          (
+            item,
+          ): item is ResumeLibraryItem =>
+            Boolean(
+              item &&
+                typeof item.id ===
+                  "string",
+            ),
+        )
+      : [];
+
+    const activeResumeId =
+      parsed.activeResumeId &&
+      items.some(
+        (item) =>
+          item.id ===
+          parsed.activeResumeId,
+      )
+        ? parsed.activeResumeId
+        : items[0]?.id ?? null;
 
     return {
       version: LIBRARY_VERSION,
-      activeResumeId:
-        parsed.activeResumeId ?? null,
-      items: Array.isArray(parsed.items)
-        ? parsed.items
-        : [],
+      activeResumeId,
+      items,
     };
   } catch {
     return emptyLibrary();
@@ -68,18 +133,29 @@ export function readResumeLibrary(): StoredLibrary {
 function writeLibrary(
   library: StoredLibrary,
 ) {
-  if (!isBrowser()) return;
+  if (!isBrowser()) {
+    return;
+  }
 
   window.localStorage.setItem(
     LIBRARY_KEY,
-    JSON.stringify(library),
+    JSON.stringify({
+      ...library,
+      version: LIBRARY_VERSION,
+    }),
   );
 }
+
+/* ============================================================
+ * SNAPSHOTS
+ * ============================================================ */
 
 export function readResumeSnapshot(
   id: string,
 ): ResumeSnapshot | null {
-  if (!isBrowser()) return null;
+  if (!isBrowser()) {
+    return null;
+  }
 
   try {
     const raw =
@@ -87,7 +163,9 @@ export function readResumeSnapshot(
         `${SNAPSHOT_PREFIX}${id}`,
       );
 
-    if (!raw) return null;
+    if (!raw) {
+      return null;
+    }
 
     const parsed =
       JSON.parse(raw) as ResumeSnapshot;
@@ -110,7 +188,9 @@ export function writeResumeSnapshot(
   id: string,
   snapshot: ResumeSnapshot,
 ) {
-  if (!isBrowser()) return;
+  if (!isBrowser()) {
+    return;
+  }
 
   window.localStorage.setItem(
     `${SNAPSHOT_PREFIX}${id}`,
@@ -121,36 +201,78 @@ export function writeResumeSnapshot(
 export function removeResumeSnapshot(
   id: string,
 ) {
-  if (!isBrowser()) return;
+  if (!isBrowser()) {
+    return;
+  }
 
   window.localStorage.removeItem(
     `${SNAPSHOT_PREFIX}${id}`,
   );
 }
 
+/* ============================================================
+ * SAVE ACTIVE RESUME
+ *
+ * IMPORTANT:
+ * updatedAt changes ONLY when the snapshot actually changes.
+ * ============================================================ */
+
 export function saveActiveResume(
   id: string,
   state: ResumeSnapshot,
 ) {
-  writeResumeSnapshot(id, state);
+  if (!isBrowser()) {
+    return false;
+  }
 
-  const library = readResumeLibrary();
-  const now = Date.now();
+  const library =
+    readResumeLibrary();
 
-  const existing = library.items.find(
-    (item) => item.id === id,
+  const existing =
+    library.items.find(
+      (item) => item.id === id,
+    );
+
+  const previous =
+    readResumeSnapshot(id);
+
+  const previousJson = previous
+    ? JSON.stringify(previous)
+    : null;
+
+  const currentJson =
+    JSON.stringify(state);
+
+  const changed =
+    previousJson !== currentJson;
+
+  /*
+   * Nothing changed.
+   *
+   * Do not change updatedAt.
+   */
+  if (existing && !changed) {
+    return false;
+  }
+
+  writeResumeSnapshot(
+    id,
+    state,
   );
 
+  const now = Date.now();
+
   if (existing) {
-    library.items = library.items.map(
-      (item) =>
-        item.id === id
-          ? {
-              ...item,
-              updatedAt: now,
-            }
-          : item,
-    );
+    library.items =
+      library.items.map(
+        (item) =>
+          item.id === id
+            ? {
+                ...item,
+                updatedAt: now,
+              }
+            : item,
+      );
   } else {
     library.items = [
       ...library.items,
@@ -168,33 +290,65 @@ export function saveActiveResume(
   library.activeResumeId = id;
 
   writeLibrary(library);
+
+  return true;
 }
+
+/* ============================================================
+ * RESUME NAME
+ * ============================================================ */
 
 export function updateResumeName(
   id: string,
   name: string,
 ) {
-  const library = readResumeLibrary();
+  if (!isBrowser()) {
+    return;
+  }
 
-  library.items = library.items.map(
-    (item) =>
-      item.id === id
-        ? {
-            ...item,
-            name:
-              name.trim() || "My Resume",
-            updatedAt: Date.now(),
-          }
-        : item,
-  );
+  const library =
+    readResumeLibrary();
+
+  const cleanName =
+    name.trim() || "My Resume";
+
+  library.items =
+    library.items.map(
+      (item) =>
+        item.id === id
+          ? {
+              ...item,
+              name: cleanName,
+              updatedAt: Date.now(),
+            }
+          : item,
+    );
 
   writeLibrary(library);
 }
 
+/* ============================================================
+ * ACTIVE RESUME
+ * ============================================================ */
+
 export function setActiveResumeId(
   id: string,
 ) {
-  const library = readResumeLibrary();
+  if (!isBrowser()) {
+    return;
+  }
+
+  const library =
+    readResumeLibrary();
+
+  const exists =
+    library.items.some(
+      (item) => item.id === id,
+    );
+
+  if (!exists) {
+    return;
+  }
 
   library.activeResumeId = id;
 
@@ -202,16 +356,33 @@ export function setActiveResumeId(
 }
 
 export function getActiveResumeId() {
-  return readResumeLibrary().activeResumeId;
+  return readResumeLibrary()
+    .activeResumeId;
 }
+
+/* ============================================================
+ * INITIAL LIBRARY
+ * ============================================================ */
 
 export function ensureResumeLibrary(
   currentState: ResumeSnapshot,
 ): StoredLibrary {
-  const library = readResumeLibrary();
+  if (!isBrowser()) {
+    return emptyLibrary();
+  }
+
+  const library =
+    readResumeLibrary();
 
   if (library.items.length > 0) {
-    if (!library.activeResumeId) {
+    if (
+      !library.activeResumeId ||
+      !library.items.some(
+        (item) =>
+          item.id ===
+          library.activeResumeId,
+      )
+    ) {
       library.activeResumeId =
         library.items[0].id;
 
@@ -221,7 +392,7 @@ export function ensureResumeLibrary(
     return library;
   }
 
-  const id = crypto.randomUUID();
+  const id = createId();
   const now = Date.now();
 
   const name =
@@ -235,7 +406,10 @@ export function ensureResumeLibrary(
     updatedAt: now,
   };
 
-  writeResumeSnapshot(id, currentState);
+  writeResumeSnapshot(
+    id,
+    currentState,
+  );
 
   const next: StoredLibrary = {
     version: LIBRARY_VERSION,
@@ -248,56 +422,148 @@ export function ensureResumeLibrary(
   return next;
 }
 
+/* ============================================================
+ * CREATE NEW RESUME
+ * ============================================================ */
+
 export function createResumeFromCurrent(
   state: ResumeState,
+  options: CreateResumeOptions = {},
 ): ResumeLibraryItem {
-  const library = readResumeLibrary();
+  if (!isBrowser()) {
+    throw new Error(
+      "createResumeFromCurrent can only run in the browser.",
+    );
+  }
 
-  const id = crypto.randomUUID();
+  const library =
+    readResumeLibrary();
+
+  const id = createId();
   const now = Date.now();
 
   /*
-   * Save current resume before creating another one.
+   * Save the current resume first.
    */
   const activeId =
     library.activeResumeId;
 
   if (activeId) {
-    writeResumeSnapshot(activeId, {
-      resumeData: state.resumeData,
-      settings: state.settings,
-      document: state.document,
-    });
+    writeResumeSnapshot(
+      activeId,
+      {
+        resumeData:
+          state.resumeData,
+        settings:
+          state.settings,
+        document:
+          state.document,
+      },
+    );
   }
 
   /*
-   * Start new resume from the application's
-   * existing default resume.
+   * Reset the store for the new resume.
    */
   state.resetResume();
 
-  const nextState =
+  let nextState =
     resumeStore().getState();
 
-  const name =
+  /*
+   * Apply selected template.
+   */
+  if (options.presetId) {
+    nextState.setPreset(
+      options.presetId,
+    );
+
+    nextState =
+      resumeStore().getState();
+  }
+
+  /*
+   * Blank resume.
+   */
+  if (
+    options.startFrom ===
+    "blank"
+  ) {
+    const current =
+      resumeStore().getState();
+
+    resumeStore().setState({
+      resumeData: {
+        ...current.resumeData,
+
+        personalInfo: {
+          ...current.resumeData
+            .personalInfo,
+
+          fullName: "",
+          title: "",
+          email: "",
+          phone: "",
+          location: "",
+          website: "",
+          linkedin: "",
+          github: "",
+          twitter: "",
+          summary: "",
+          photoUrl: "",
+        },
+
+        experience: [],
+        education: [],
+        projects: [],
+        skills: [],
+        languages: [],
+        certifications: [],
+        strengths: [],
+        socials: [],
+        customSections: [],
+      },
+    });
+
+    nextState =
+      resumeStore().getState();
+  }
+
+  /*
+   * Save new snapshot.
+   */
+  writeResumeSnapshot(
+    id,
+    {
+      resumeData:
+        nextState.resumeData,
+      settings:
+        nextState.settings,
+      document:
+        nextState.document,
+    },
+  );
+
+  const requestedName =
+    options.name?.trim();
+
+  const fallbackName =
     nextState.resumeData.personalInfo.fullName?.trim() ||
     "My Resume";
 
   const item: ResumeLibraryItem = {
     id,
     name:
-      name === "John Doe"
-        ? "My Resume"
-        : name,
+      requestedName ||
+      (
+        fallbackName ===
+        "John Doe"
+          ? "My Resume"
+          : fallbackName
+      ),
     createdAt: now,
     updatedAt: now,
   };
-
-  writeResumeSnapshot(id, {
-    resumeData: nextState.resumeData,
-    settings: nextState.settings,
-    document: nextState.document,
-  });
 
   library.items = [
     ...library.items,
@@ -308,21 +574,26 @@ export function createResumeFromCurrent(
 
   writeLibrary(library);
 
-  resumeStore()
-    .temporal
-    .getState()
-    .clear();
-
   return item;
 }
+
+/* ============================================================
+ * SWITCH RESUME
+ * ============================================================ */
 
 export function switchResume(
   id: string,
 ) {
+  if (!isBrowser()) {
+    return false;
+  }
+
   const snapshot =
     readResumeSnapshot(id);
 
-  if (!snapshot) return false;
+  if (!snapshot) {
+    return false;
+  }
 
   setActiveResumeId(id);
 
@@ -330,6 +601,10 @@ export function switchResume(
     ...snapshot,
   });
 
+  /*
+   * Never carry undo/redo history
+   * between resumes.
+   */
   resumeStore()
     .temporal
     .getState()
@@ -338,70 +613,19 @@ export function switchResume(
   return true;
 }
 
-export function duplicateResume(
-  id: string,
-): ResumeLibraryItem | null {
-  const snapshot =
-    readResumeSnapshot(id);
-
-  if (!snapshot) return null;
-
-  const library = readResumeLibrary();
-
-  const source = library.items.find(
-    (item) => item.id === id,
-  );
-
-  if (!source) return null;
-
-  const newId =
-    crypto.randomUUID();
-
-  const now = Date.now();
-
-  const item: ResumeLibraryItem = {
-    id: newId,
-    name: `${source.name || "My Resume"} Copy`,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  /*
-   * Duplicate the complete resume snapshot.
-   */
-  writeResumeSnapshot(
-    newId,
-    snapshot,
-  );
-
-  library.items = [
-    ...library.items,
-    item,
-  ];
-
-  /*
-   * The duplicated resume becomes active.
-   */
-  library.activeResumeId = newId;
-
-  writeLibrary(library);
-
-  resumeStore().setState({
-    ...snapshot,
-  });
-
-  resumeStore()
-    .temporal
-    .getState()
-    .clear();
-
-  return item;
-}
+/* ============================================================
+ * DELETE RESUME
+ * ============================================================ */
 
 export function deleteResume(
   id: string,
 ) {
-  const library = readResumeLibrary();
+  if (!isBrowser()) {
+    return false;
+  }
+
+  const library =
+    readResumeLibrary();
 
   /*
    * Always keep at least one resume.
@@ -410,30 +634,99 @@ export function deleteResume(
     return false;
   }
 
+  const wasActive =
+    library.activeResumeId === id;
+
   const nextItems =
     library.items.filter(
       (item) => item.id !== id,
     );
 
-  const wasActive =
-    library.activeResumeId === id;
+  library.items = nextItems;
 
   if (wasActive) {
     library.activeResumeId =
       nextItems[0]?.id ?? null;
   }
 
-  library.items = nextItems;
-
   writeLibrary(library);
 
   removeResumeSnapshot(id);
 
-  return {
-    deleted: true,
-    nextActiveId:
-      wasActive
-        ? library.activeResumeId
-        : null,
+  if (
+    wasActive &&
+    library.activeResumeId
+  ) {
+    switchResume(
+      library.activeResumeId,
+    );
+  }
+
+  return true;
+}
+
+/* ============================================================
+ * DUPLICATE RESUME
+ * ============================================================ */
+
+export function duplicateResume(
+  id: string,
+  name?: string,
+) {
+  if (!isBrowser()) {
+    return null;
+  }
+
+  const source =
+    readResumeSnapshot(id);
+
+  if (!source) {
+    return null;
+  }
+
+  const library =
+    readResumeLibrary();
+
+  const newId = createId();
+  const now = Date.now();
+
+  const sourceItem =
+    library.items.find(
+      (item) => item.id === id,
+    );
+
+  const newItem: ResumeLibraryItem = {
+    id: newId,
+    name:
+      name?.trim() ||
+      `${sourceItem?.name || "My Resume"} Copy`,
+    createdAt: now,
+    updatedAt: now,
   };
+
+  writeResumeSnapshot(
+    newId,
+    source,
+  );
+
+  library.items = [
+    ...library.items,
+    newItem,
+  ];
+
+  library.activeResumeId =
+    newId;
+
+  writeLibrary(library);
+
+  resumeStore().setState({
+    ...source,
+  });
+
+  resumeStore()
+    .temporal
+    .getState()
+    .clear();
+
+  return newItem;
 }

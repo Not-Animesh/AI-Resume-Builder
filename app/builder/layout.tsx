@@ -3,21 +3,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-
-import {
-  FileText,
-  LayoutTemplate,
-  PanelLeft,
-  Plus,
-  Settings,
-} from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { PanelLeft } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { useResumeStore } from "@/lib/store/useResumeStore";
+import { LeftSidebar } from "@/components/builder/left-sidebar/left-sidebar";
 
 interface BuilderLayoutProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export default function BuilderLayout({
@@ -27,49 +20,75 @@ export default function BuilderLayout({
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  const resumeData = useResumeStore(
-    (state) => state.resumeData,
+  const isTemplate = pathname.startsWith(
+    "/builder/template",
   );
 
-  const resumeName =
-    resumeData.personalInfo.fullName?.trim() ||
-    "My Resume";
-
-  const isDashboard = pathname === "/builder";
-  const isTemplate = pathname.startsWith("/builder/template");
-  const isEditor = pathname.startsWith("/builder/editor");
+  const isEditor = pathname.startsWith(
+    "/builder/editor",
+  );
 
   /*
-   * The editor already has its own BuilderToolbar
-   * and LeftSidebar inside ResumePreview.
+   * ============================================================
+   * EDITOR
+   * ============================================================
    *
-   * Therefore, do not add the dashboard shell around
-   * the editor or it will create duplicate navigation.
+   * /builder/editor already owns:
+   *
+   * - BuilderToolbar
+   * - LeftSidebar
+   * - Resume canvas
+   *
+   * Therefore BuilderLayout MUST NOT add another dashboard shell.
    */
   if (isEditor) {
     return <>{children}</>;
   }
 
+  /*
+   * ============================================================
+   * DASHBOARD / TEMPLATE SHARED SHELL
+   * ============================================================
+   *
+   * IMPORTANT:
+   *
+   * We use the SAME LeftSidebar component that the editor uses.
+   *
+   * This means:
+   *
+   * + button        -> works
+   * Resume click    -> works
+   * Three dots      -> works
+   * Rename          -> works
+   * Duplicate       -> works
+   * Delete          -> works
+   * Edited time     -> works
+   *
+   * We do NOT create a second fake resume list here.
+   */
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
-      {/* ========================================================= */}
-      {/* LEFT SIDEBAR */}
-      {/* ========================================================= */}
+      {/* ========================================================
+          MAIN APPLICATION AREA
+          ======================================================== */}
 
-      <aside
-        className={cn(
-          "shrink-0 border-r border-border bg-background transition-[width] duration-300 ease-out",
-          sidebarOpen
-            ? "w-64"
-            : "w-0 overflow-hidden border-r-0",
-        )}
-      >
-        <div className="flex h-full w-64 flex-col">
-          {/* BRAND */}
-          <div className="flex h-14 items-center border-b border-border px-4">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* ======================================================
+            TOP NAVBAR
+
+            This is ABOVE the sidebar.
+
+            The sidebar therefore starts BELOW the navbar,
+            exactly like the editor.
+        ====================================================== */}
+
+        <header className="flex h-14 shrink-0 items-center border-b border-border bg-background px-4">
+          <div className="flex min-w-0 items-center">
+            {/* BRAND */}
+
             <Link
               href="/"
-              className="flex items-center gap-2.5 rounded-md px-1 py-1 transition-opacity hover:opacity-80"
+              className="mr-7 flex shrink-0 items-center gap-2.5 rounded-md px-1 py-1 transition-opacity hover:opacity-80"
               aria-label="ZenithAI Home"
             >
               <Image
@@ -85,114 +104,19 @@ export default function BuilderLayout({
                 ZenithAI
               </span>
             </Link>
-          </div>
 
-          {/* NAVIGATION */}
-          <div className="flex-1 overflow-y-auto px-3 py-5">
-            {/* PLATFORM */}
-            <div>
-              <p className="mb-2 px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Platform
-              </p>
+            {/* DIVIDER */}
 
-              <nav className="space-y-1">
-                {/* Dashboard */}
-                <Link
-                  href="/builder"
-                  className={cn(
-                    "flex h-9 items-center gap-3 rounded-lg px-3 text-sm transition-colors",
-                    isDashboard
-                      ? "bg-muted font-medium text-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                >
-                  <PanelLeft className="h-4 w-4" />
-                  <span>Dashboard</span>
-                </Link>
+            <div className="mr-4 h-5 w-px bg-border" />
 
-                {/* Browse Template */}
-                <Link
-                  href="/builder/template"
-                  className={cn(
-                    "flex h-9 items-center gap-3 rounded-lg px-3 text-sm transition-colors",
-                    isTemplate
-                      ? "bg-muted font-medium text-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                >
-                  <LayoutTemplate className="h-4 w-4" />
-                  <span>Browse Template</span>
-                </Link>
-              </nav>
-            </div>
-
-            {/* MY RESUME */}
-            <div className="mt-8">
-              <div className="mb-2 flex items-center justify-between px-2">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  My Resume
-                </p>
-
-                <Link
-                  href="/builder/editor"
-                  title="Create new resume"
-                  aria-label="Create new resume"
-                  className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-
-              <Link
-                href="/builder/editor"
-                className="block rounded-lg bg-muted/70 transition-colors hover:bg-muted"
-              >
-                <div className="flex items-center gap-3 px-3 py-2.5">
-                  <FileText className="h-4 w-4 shrink-0 text-primary" />
-
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {resumeName}
-                    </p>
-
-                    <p className="text-[11px] text-muted-foreground">
-                      Current resume
-                    </p>
-                  </div>
-                </div>
-              </Link>
-            </div>
-          </div>
-
-          {/* SETTINGS */}
-          <div className="border-t border-border p-3">
-            <Link
-              href="/builder"
-              className="flex h-9 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Settings className="h-4 w-4" />
-              <span>Settings</span>
-            </Link>
-          </div>
-        </div>
-      </aside>
-
-      {/* ========================================================= */}
-      {/* MAIN AREA */}
-      {/* ========================================================= */}
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* ======================================================= */}
-        {/* TOP NAVBAR */}
-        {/* ======================================================= */}
-
-        <header className="flex h-14 shrink-0 items-center border-b border-border bg-background px-4">
-          <div className="flex min-w-0 items-center">
             {/* SIDEBAR TOGGLE */}
+
             <button
               type="button"
               onClick={() =>
-                setSidebarOpen((current) => !current)
+                setSidebarOpen(
+                  (current) => !current,
+                )
               }
               title="Toggle sidebar"
               aria-label="Toggle sidebar"
@@ -203,49 +127,67 @@ export default function BuilderLayout({
 
             {/* BREADCRUMB */}
 
-            {isTemplate ? (
-              <nav
-                aria-label="Breadcrumb"
-                className="flex min-w-0 items-center gap-2 text-sm"
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-2 text-sm"
+            >
+              <Link
+                href="/builder"
+                className="font-medium text-muted-foreground transition-colors hover:text-foreground"
               >
-                <Link
-                  href="/builder"
-                  className="font-medium text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  Dashboard
-                </Link>
+                Dashboard
+              </Link>
 
-                <span
-                  aria-hidden="true"
-                  className="text-lg leading-none text-muted-foreground/50"
-                >
-                  ›
-                </span>
-
-                <span className="font-semibold text-foreground">
-                  Browse Template
-                </span>
-              </nav>
-            ) : (
-              <nav
-                aria-label="Breadcrumb"
-                className="flex min-w-0 items-center text-sm"
+              <span
+                aria-hidden="true"
+                className="text-lg leading-none text-muted-foreground/50"
               >
-                <span className="font-semibold text-foreground">
-                  Dashboard
-                </span>
-              </nav>
-            )}
+                ›
+              </span>
+
+              <span className="truncate font-semibold text-foreground">
+                {isTemplate
+                  ? "Browse Template"
+                  : "Dashboard"}
+              </span>
+            </nav>
           </div>
         </header>
 
-        {/* ======================================================= */}
-        {/* PAGE CONTENT */}
-        {/* ======================================================= */}
+        {/* ======================================================
+            BELOW NAVBAR
 
-        <main className="min-h-0 flex-1 overflow-auto">
-          {children}
-        </main>
+            THIS IS THE IMPORTANT PART.
+
+            LeftSidebar is now placed here, not inside the
+            navbar and not as a duplicate fake sidebar.
+        ====================================================== */}
+
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* ====================================================
+              REAL WORKING LEFT SIDEBAR
+
+              This is the exact LeftSidebar component used by
+              the editor.
+
+              DO NOT replace this with another resume list.
+          ==================================================== */}
+
+          <LeftSidebar open={sidebarOpen} />
+
+          {/* ====================================================
+              PAGE CONTENT
+          ==================================================== */}
+
+          <main
+            className={cn(
+              "min-w-0 flex-1 overflow-auto",
+              "bg-background",
+            )}
+          >
+            {children}
+          </main>
+        </div>
       </div>
     </div>
   );
