@@ -4,6 +4,7 @@ import {
   EditingProvider,
   useEditing,
 } from "@/components/builder/inline/editing-context";
+
 import { SelectionToolbar } from "@/components/builder/inline/selection-toolbar";
 import { SelectionRail } from "@/components/builder/inline/selection-rail";
 import { toAtsText } from "@/lib/export/ats";
@@ -14,19 +15,25 @@ import { SectionDndProvider } from "@/components/builder/dnd/section-dnd";
 import { BuilderToolbar } from "@/components/builder/toolbar/builder-toolbar";
 import { useResumeStore } from "@/lib/store/useResumeStore";
 import { cn } from "@/lib/utils";
+import { LeftSidebar } from "@/components/builder/left-sidebar/left-sidebar";
 
 import { useEffect, useRef, useState } from "react";
-
 import { ContentEditor } from "@/components/builder/content/content-editor";
 import { ArrangeBoard } from "@/components/builder/arrange/arrange-board";
 import { PaginatedResume } from "./canvas/paginated-resume";
 
+import {
+  ChevronLeft,
+  ChevronRight,
+  LayoutDashboard,
+  Pencil,
+  List,
+} from "lucide-react";
+
 export type BuilderMode = "design" | "content" | "arrange";
 
 /**
- * The editable paper sheet. Lives inside EditingProvider so it can own the
- * selection lifecycle: clicking away from the paper or pressing Escape clears
- * the selection, which is what hides the section/item controllers.
+ * Editable paper sheet.
  */
 function EditableSheet({
   sheetRef,
@@ -49,23 +56,30 @@ function EditableSheet({
     const onPointerDown = (e: MouseEvent) => {
       const sheet = sheetRef.current;
       const target = e.target as Node | null;
+
       if (!sheet || !target) return;
-      // Radix popovers portal outside the sheet, and the inspector edits the
-      // current selection — clicking either must not clear it.
+
       if (
         sheet.contains(target) ||
         (target instanceof Element &&
           (target.closest("[data-radix-popper-content-wrapper]") ||
             target.closest("[data-keeps-selection]")))
-      )
+      ) {
         return;
+      }
+
       setActivePath(null);
     };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setActivePath(null);
+      if (e.key === "Escape") {
+        setActivePath(null);
+      }
     };
+
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
@@ -92,55 +106,139 @@ function EditableSheet({
   );
 }
 
+/**
+ * Right-side mode switcher.
+ */
+function ModeSwitcher({
+  mode,
+  onMode,
+}: {
+  mode: BuilderMode;
+  onMode: (mode: BuilderMode) => void;
+}) {
+  return (
+    <div className="border-b border-border bg-background px-3 py-3">
+      <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
+        <button
+          type="button"
+          onClick={() => onMode("design")}
+          className={cn(
+            "flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-all",
+            mode === "design"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <LayoutDashboard className="h-3.5 w-3.5" />
+          Design
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onMode("content")}
+          className={cn(
+            "flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-all",
+            mode === "content"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <Pencil className="h-3.5 w-3.5" />
+          Content
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onMode("arrange")}
+          className={cn(
+            "flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium transition-all",
+            mode === "arrange"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <List className="h-3.5 w-3.5" />
+          Arrange
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ResumePreview() {
   const { resumeData, settings } = useResumeStore();
   const doc = useDocument();
+
   const contentRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
   const isDownloading = false;
+
   const [fitScale, setFitScale] = useState(1);
-  const [zoom, setZoom] = useState<"fit" | number>("fit");
-  /** Drawer state below lg; the panel is always docked above it. */
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [zoom] = useState<"fit" | number>("fit");
+
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
   const [mode, setMode] = useState<BuilderMode>("design");
+
   const [pageCount, setPageCount] = useState(1);
   const [paperHeight, setPaperHeight] = useState(0);
-  /** Fit-to-width unless the user has picked a fixed zoom. */
+
   const scale = zoom === "fit" ? fitScale : zoom;
 
-  // Fit-to-width: scale the paper down when the viewport is narrower than it.
-  const paperPxWidth = settings.documentSize === "Letter" ? 816 : 794;
+  const paperPxWidth =
+    settings.documentSize === "Letter" ? 816 : 794;
+
+  /**
+   * Calculate fit-to-width.
+   */
   useEffect(() => {
     const el = containerRef.current;
+
     if (!el) return;
+
     const update = () => {
       const styles = getComputedStyle(el);
+
       const available =
         el.clientWidth -
         parseFloat(styles.paddingLeft) -
         parseFloat(styles.paddingRight);
-      setFitScale(Math.min(1, available / paperPxWidth));
+
+      setFitScale(
+        Math.min(1, available / paperPxWidth),
+      );
     };
+
     update();
+
     const observer = new ResizeObserver(update);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [paperPxWidth]);
 
+    return () => observer.disconnect();
+  }, [paperPxWidth, sidebarOpen, panelOpen, mode]);
+
+  /**
+   * Track paper height.
+   */
   useEffect(() => {
     const el = contentRef.current;
+
     if (!el) return;
-    const observer = new ResizeObserver(() => setPaperHeight(el.offsetHeight));
+
+    const observer = new ResizeObserver(() => {
+      setPaperHeight(el.offsetHeight);
+    });
+
     observer.observe(el);
     setPaperHeight(el.offsetHeight);
+
     return () => observer.disconnect();
   }, []);
 
   /**
-   * Export is the preview. The pages on screen are real page boxes, so
-   * printing them through the browser's own engine produces a PDF that
-   * matches the editor exactly — there is no second renderer to disagree.
-   * Fonts must be resolved first or the sheet prints in a fallback face.
+   * Print.
    */
   const handlePrint = async () => {
     await document.fonts?.ready;
@@ -148,113 +246,265 @@ export function ResumePreview() {
   };
 
   /**
-   * A single-column plain-text copy. ATS parsers read a PDF's text stream
-   * linearly, so a two-column layout can interleave into nonsense; this is
-   * the version to paste into an application form.
+   * ATS text export.
    */
   const handleDownloadAts = () => {
-    const text = toAtsText(doc, resumeData, settings);
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const text = toAtsText(
+      doc,
+      resumeData,
+      settings,
+    );
+
+    const blob = new Blob([text], {
+      type: "text/plain;charset=utf-8",
+    });
+
     const url = URL.createObjectURL(blob);
+
     const link = document.createElement("a");
+
     link.href = url;
-    link.download = `${resumeData.personalInfo.fullName.replace(/\s+/g, "_")}_Resume_ATS.txt`;
+
+    link.download = `${resumeData.personalInfo.fullName.replace(
+      /\s+/g,
+      "_",
+    )}_Resume_ATS.txt`;
+
     document.body.appendChild(link);
+
     link.click();
+
     document.body.removeChild(link);
+
     URL.revokeObjectURL(url);
   };
 
   /**
-   * "Save as PDF" is the same print pipeline; the browser's print dialog is
-   * where the file is written. The document title becomes the default
-   * filename, so set it for the duration of the dialog.
+   * PDF download.
    */
   const handleDownloadPdf = async () => {
     const previous = document.title;
-    document.title = `${resumeData.personalInfo.fullName.replace(/\s+/g, "_")}_Resume`;
+
+    document.title = `${resumeData.personalInfo.fullName.replace(
+      /\s+/g,
+      "_",
+    )}_Resume`;
+
     await document.fonts?.ready;
+
     window.print();
+
     document.title = previous;
   };
 
   return (
     <div
       data-print-passthrough
-      className="h-full flex flex-col bg-muted relative"
+      className="relative flex h-full min-h-0 flex-col overflow-hidden bg-muted"
     >
+      {/* TOP TOOLBAR */}
+
       <BuilderToolbar
         onPrint={handlePrint}
         onDownload={handleDownloadPdf}
         onDownloadAts={handleDownloadAts}
-        zoom={zoom}
-        fitScale={fitScale}
-        onZoom={setZoom}
         onOpenPanel={() => setPanelOpen(true)}
-        mode={mode}
-        onMode={setMode}
         pageCount={pageCount}
         isDownloading={isDownloading}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
       />
 
       <EditingProvider editable>
         <SectionDndProvider>
-          <div data-print-passthrough className="flex-1 flex min-h-0">
+          <div
+            data-print-passthrough
+            className="flex min-h-0 flex-1"
+          >
+            {/* LEFT SIDEBAR */}
+
             <div
-              ref={containerRef}
-              data-print-passthrough
               className={cn(
-                "flex-1 overflow-auto bg-muted/30",
-                mode === "design"
-                  ? "p-2 sm:p-6 lg:p-8 flex justify-center"
-                  : "p-0",
+                "relative shrink-0 overflow-hidden border-r border-border bg-background transition-[width] duration-300 ease-out",
+                sidebarOpen ? "w-64" : "w-0",
               )}
             >
-              {mode === "content" && <ContentEditor />}
-              {mode === "arrange" && <ArrangeBoard />}
-              <div className={mode === "design" ? undefined : "hidden"}>
-                <EditableSheet
-                  sheetRef={contentRef}
-                  fitScale={scale}
-                  paperHeight={paperHeight}
-                  outerWidth={paperPxWidth * scale}
-                  sheetStyle={{
-                    fontFamily: settings.fontFamily,
-                    width: paperPxWidth,
-                    transform: `scale(${scale})`,
-                  }}
-                >
-                  <PaginatedResume
-                    onPageCount={setPageCount}
-                    columnFooter={(column, pageIndex, freeSpace, count) => (
-                      <ColumnFooter
-                        column={column}
-                        page={pageIndex}
-                        freeSpace={freeSpace}
-                        index={count}
-                      />
-                    )}
-                    pageWrapper={(page) => (
-                      <div
-                        className="relative shadow-xl ring-1 ring-black/10"
-                        data-print-passthrough
-                      >
-                        {page}
-                      </div>
-                    )}
-                  />
-                </EditableSheet>
+              <div
+                className={cn(
+                  "h-full w-64 transition-opacity duration-200",
+                  sidebarOpen
+                    ? "opacity-100"
+                    : "pointer-events-none opacity-0",
+                )}
+              >
+                <LeftSidebar open={sidebarOpen} />
               </div>
             </div>
-            {mode === "design" && (
-              <Inspector open={panelOpen} onOpenChange={setPanelOpen} />
-            )}
-            {/* Outside the sheet: its fit-to-width transform would otherwise
-                become the containing block for these fixed overlays and pull
-                them onto the page. */}
-            <SelectionToolbar />
-            <SelectionRail />
+
+            {/* CENTER AREA */}
+
+            <div className="relative flex min-w-0 flex-1 flex-col">
+              {/* Re-open sidebar button */}
+
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(true)}
+                  aria-label="Show sidebar"
+                  className="absolute left-3 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background shadow-sm transition-colors hover:bg-accent"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              )}
+
+              <div className="flex min-h-0 flex-1">
+                {/* RESUME / CONTENT */}
+
+                <div
+                  ref={containerRef}
+                  data-print-passthrough
+                  className={cn(
+                    "min-w-0 flex-1 overflow-auto bg-muted/30",
+                    mode === "design"
+                      ? "flex justify-center p-2 sm:p-6 lg:p-8"
+                      : "p-0",
+                  )}
+                >
+                  {mode === "content" && (
+                    <ContentEditor />
+                  )}
+
+                  {mode === "arrange" && (
+                    <ArrangeBoard />
+                  )}
+
+                  <div
+                    className={
+                      mode === "design"
+                        ? undefined
+                        : "hidden"
+                    }
+                  >
+                    <EditableSheet
+                      sheetRef={contentRef}
+                      fitScale={scale}
+                      paperHeight={paperHeight}
+                      outerWidth={paperPxWidth * scale}
+                      sheetStyle={{
+                        fontFamily: settings.fontFamily,
+                        width: paperPxWidth,
+                        transform: `scale(${scale})`,
+                      }}
+                    >
+                      <PaginatedResume
+                        onPageCount={setPageCount}
+                        columnFooter={(
+                          column,
+                          pageIndex,
+                          freeSpace,
+                          count,
+                        ) => (
+                          <ColumnFooter
+                            column={column}
+                            page={pageIndex}
+                            freeSpace={freeSpace}
+                            index={count}
+                          />
+                        )}
+                        pageWrapper={(page) => (
+                          <div
+                            className="relative shadow-xl ring-1 ring-black/10"
+                            data-print-passthrough
+                          >
+                            {page}
+                          </div>
+                        )}
+                      />
+                    </EditableSheet>
+                  </div>
+                </div>
+
+                {/* RIGHT PANEL */}
+
+                <aside
+                  className={cn(
+                    "relative flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-300 ease-out",
+                    panelOpen
+                      ? "w-[340px]"
+                      : "w-0 overflow-hidden",
+                  )}
+                >
+                  {panelOpen && (
+                    <>
+                      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                        <div>
+                          <h2 className="text-sm font-semibold">
+                            Editor
+                          </h2>
+
+                          <p className="text-xs text-muted-foreground">
+                            Customize your resume
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPanelOpen(false)
+                          }
+                          aria-label="Hide editor panel"
+                          className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      {/* DESIGN / CONTENT / ARRANGE */}
+
+                      <ModeSwitcher
+                        mode={mode}
+                        onMode={setMode}
+                      />
+
+                      <div className="min-h-0 flex-1 overflow-auto">
+                        {mode === "design" && (
+                          <Inspector
+                            open={panelOpen}
+                            onOpenChange={setPanelOpen}
+                          />
+                        )}
+
+                        {mode === "content" && (
+                          <ContentEditor />
+                        )}
+
+                        {mode === "arrange" && (
+                          <ArrangeBoard />
+                        )}
+                      </div>
+                    </>
+                  )}
+                </aside>
+
+                {/* REOPEN RIGHT PANEL */}
+
+                {!panelOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setPanelOpen(true)}
+                    aria-label="Show editor panel"
+                    className="absolute right-3 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background shadow-sm transition-colors hover:bg-accent"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
+
+          {/* SELECTION CONTROLS */}
+
+          <SelectionToolbar />
+          <SelectionRail />
         </SectionDndProvider>
       </EditingProvider>
     </div>
