@@ -78,7 +78,7 @@ export function Inspector({
           "border-l bg-card flex-col h-full",
           // Wider than it was: the panel's type was stepped up a size, and at
           // 288px the label/control rows had no slack left to absorb it.
-          "lg:static lg:flex lg:w-80 lg:shrink-0 lg:shadow-none",
+          "lg:static lg:flex lg:w-full lg:min-w-0 lg:shrink-0 lg:shadow-none",
           open
             ? "fixed inset-y-0 right-0 z-50 flex w-[86vw] max-w-sm shadow-2xl"
             : "hidden",
@@ -113,7 +113,7 @@ export function Inspector({
           </button>
         </div>
 
-        <div className="flex-1 overflow-auto">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
           {tab === "document" && <DocumentPanel />}
           {showSelection && personal && <HeaderPanel />}
           {showSelection && !personal && node && (

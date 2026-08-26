@@ -860,31 +860,11 @@ export function ResumePreview() {
                   data-print-passthrough
                   className={cn(
                     "min-w-0 flex-1 overflow-auto bg-muted/30",
-
-                    mode ===
-                      "design"
-                      ? "flex justify-center p-2 sm:p-6 lg:p-8"
-                      : "p-0",
                   )}
                 >
-                  {mode ===
-                    "content" && (
-                    <ContentEditor />
-                  )}
+                 
 
-                  {mode ===
-                    "arrange" && (
-                    <ArrangeBoard />
-                  )}
-
-                  <div
-                    className={
-                      mode ===
-                      "design"
-                        ? undefined
-                        : "hidden"
-                    }
-                  >
+                  <div className="flex min-h-full justify-center p-2 sm:p-6 lg:p-8">
                     <EditableSheet
                       sheetRef={
                         contentRef
@@ -962,7 +942,7 @@ export function ResumePreview() {
                     "relative flex shrink-0 flex-col border-l border-border bg-background transition-[width] duration-300 ease-out",
 
                     panelOpen
-                      ? "w-[340px]"
+                      ? "w-[86vw] max-w-sm shadow-2xl"
                       : "w-0 overflow-hidden",
                   )}
                 >
@@ -1002,7 +982,7 @@ export function ResumePreview() {
                         }
                       />
 
-                      <div className="min-h-0 flex-1 overflow-auto">
+                      <div className="min-h-0 flex-1 overflow-y-auto">
                         {mode ===
                           "design" && (
                           <Inspector
